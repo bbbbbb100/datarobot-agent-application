@@ -4,6 +4,7 @@ import {
   authorizeProvider,
   getOAuthCallback,
   validateOAuthIdentities,
+  disconnectProvider,
 } from './requests';
 import { oauthKeys } from './keys';
 import {
@@ -44,6 +45,15 @@ export const useValidateOAuthIdentities = () => {
       if (data.identities.some(i => !i.is_valid)) {
         queryClient.invalidateQueries({ queryKey: authKeys.currentUser });
       }
+    },
+  });
+};
+
+export const useDisconnectProvider = () => {
+  return useMutation<void, Error, { providerId: string }>({
+    mutationFn: ({ providerId }) => disconnectProvider(providerId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: authKeys.currentUser });
     },
   });
 };

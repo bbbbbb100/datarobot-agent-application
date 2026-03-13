@@ -1,1 +1,1 @@
-../configurations/oauth/datarobot_provider.py
+../configurations/oauth/authlib_provider.py

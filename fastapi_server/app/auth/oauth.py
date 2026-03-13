@@ -68,7 +68,7 @@ def get_oauth(config: "Config") -> AsyncOAuthComponent:
                     id=ProviderType.GOOGLE.value,
                     client_id=config.google_client_id,
                     client_secret=config.google_client_secret,
-                    scope="openid email profile https://www.googleapis.com/auth/drive.readonly",
+                    scope="openid email profile https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
                     server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
                     authorize_params={
                         "access_type": "offline",

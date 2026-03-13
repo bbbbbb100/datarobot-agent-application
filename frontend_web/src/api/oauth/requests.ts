@@ -51,3 +51,10 @@ export async function validateOAuthIdentities(): Promise<IValidateOAuthIdentitie
   const { data } = await apiClient.post<IValidateOAuthIdentitiesResponse>(`/v1/oauth/validate/`);
   return data;
 }
+
+/**
+ * Disconnect an OAuth provider, removing its linked identity.
+ */
+export async function disconnectProvider(providerId: string): Promise<void> {
+  await apiClient.delete(`/v1/oauth/disconnect/${encodeURIComponent(providerId)}`);
+}

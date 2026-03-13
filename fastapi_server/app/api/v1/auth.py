@@ -526,3 +526,57 @@ async def logout(request: Request) -> None:
     request.session.clear()
 
     return None
+
+
+@auth_router.delete(
+    "/oauth/disconnect/{provider_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={404: {"model": ErrorSchema}},
+)
+async def oauth_disconnect(
+    request: Request,
+    provider_id: str,
+    auth_ctx: AuthCtx[Metadata] = Depends(must_get_auth_ctx),
+) -> None:
+    """Disconnect an OAuth provider by removing its identity from the current user."""
+    user_repo = request.app.state.deps.user_repo
+    identity_repo = request.app.state.deps.identity_repo
+
+    user = await user_repo.get_user(user_id=int(auth_ctx.user.id))
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=ErrorSchema(
+                code=ErrorCodes.UNKNOWN_ERROR, message="User not found"
+            ).model_dump(),
+        )
+
+    identity_to_delete = next(
+        (
+            i
+            for i in user.identities
+            if i.provider_id == provider_id and i.type == AuthSchema.OAUTH2
+        ),
+        None,
+    )
+
+    if not identity_to_delete:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=ErrorSchema(
+                code=ErrorCodes.IDENTITY_NOT_FOUND,
+                message=f"No connected identity found for provider '{provider_id}'",
+            ).model_dump(),
+        )
+
+    await identity_repo.delete_by_id(identity_to_delete.id)
+
+    logger.info(
+        "User disconnected OAuth provider",
+        extra={"provider_id": provider_id, "user_id": user.id},
+    )
+
+    # Refresh the session so the removed identity is reflected immediately
+    user = await user_repo.get_user(user_id=int(auth_ctx.user.id))
+    if user:
+        request.session[AUTH_SESS_KEY] = user.to_auth_ctx().model_dump()

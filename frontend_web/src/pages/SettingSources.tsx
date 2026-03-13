@@ -5,6 +5,7 @@ import {
   useOauthProviders,
   useAuthorizeProvider,
   useValidateOAuthIdentities,
+  useDisconnectProvider,
 } from '@/api/oauth/hooks';
 import { useCurrentUser } from '@/api/auth/hooks';
 import { getBaseUrl } from '@/lib/url-utils';
@@ -23,6 +24,8 @@ export const SettingsSources = () => {
   const [connectingId, setConnectingId] = useState<string | null>(null);
   const { data: currentUser } = useCurrentUser();
   const { mutate: validateOAuthIdentities } = useValidateOAuthIdentities();
+  const { mutate: disconnectProvider, isPending: isDisconnecting } = useDisconnectProvider();
+  const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
 
   const connectedIds = useMemo(() => {
     if (currentUser?.identities) {
@@ -108,9 +111,29 @@ export const SettingsSources = () => {
                 {/* placeholder description */}
               </div>
               {connectedIds?.has(provider.id) ? (
-                <span className="mn-label flex items-center gap-1 text-green-500">
-                  <CheckCircle2 className="w-4 h-4" /> Connected
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className="mn-label flex items-center gap-1 text-green-500">
+                    <CheckCircle2 className="w-4 h-4" /> Connected
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isDisconnecting && disconnectingId === provider.id}
+                    onClick={() => {
+                      setDisconnectingId(provider.id);
+                      disconnectProvider(
+                        { providerId: provider.id },
+                        {
+                          onSettled: () => setDisconnectingId(null),
+                        }
+                      );
+                    }}
+                  >
+                    {isDisconnecting && disconnectingId === provider.id
+                      ? 'Disconnecting…'
+                      : 'Disconnect'}
+                  </Button>
+                </div>
               ) : (
                 <Button
                   variant="secondary"

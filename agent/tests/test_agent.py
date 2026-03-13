@@ -16,7 +16,9 @@ import os
 from unittest.mock import ANY, Mock, patch
 
 import pytest
+from langchain_core.messages import AIMessage
 from langchain_core.prompts import ChatPromptTemplate
+from langgraph.graph import MessagesState
 
 from agent import MyAgent
 
@@ -28,7 +30,7 @@ class TestMyAgentLangGraph:
             api_key="test_key",
             api_base="test_base",
             verbose=True,
-            model="datarobot/azure/gpt-5-mini-2025-08-07",
+            model="datarobot/vertex_ai/gemini-2.5-pro",
         )
 
     def test_init_with_explicit_parameters(self):
@@ -177,17 +179,18 @@ class TestMyAgentLangGraph:
         """Test api_base_litellm property with various URL formats."""
         with patch.dict(os.environ, {}, clear=True):
             agent = MyAgent(
-                api_base=api_base, model="datarobot/azure/gpt-5-mini-2025-08-07"
+                api_base=api_base, model="datarobot/vertex_ai/gemini-2.5-pro"
             )
             agent.config.use_datarobot_llm_gateway = True
             _ = agent.llm()
             mock_llm.assert_called_once_with(
-                model="datarobot/azure/gpt-5-mini-2025-08-07",
+                model="datarobot/vertex_ai/gemini-2.5-pro",
                 api_base=expected_result,
                 api_key=None,
                 timeout=90,
                 streaming=True,
                 max_retries=3,
+                max_tokens=16384,
             )
 
     @pytest.mark.parametrize(
@@ -248,15 +251,16 @@ class TestMyAgentLangGraph:
         """Test api_base_litellm property with various URL formats."""
         with patch.dict(os.environ, {"LLM_DEPLOYMENT_ID": "test-id"}, clear=True):
             agent = MyAgent(api_base=api_base)
-            agent.config.llm_default_model = "datarobot/azure/gpt-5-mini-2025-08-07"
+            agent.config.llm_default_model = "datarobot/vertex_ai/gemini-2.5-pro"
             _ = agent.llm()
             mock_llm.assert_called_once_with(
-                model="datarobot/azure/gpt-5-mini-2025-08-07",
+                model="datarobot/vertex_ai/gemini-2.5-pro",
                 api_base=expected_result,
                 api_key=None,
                 timeout=90,
                 streaming=True,
                 max_retries=3,
+                max_tokens=16384,
             )
 
     @patch("agent.myagent.ChatLiteLLM")
@@ -264,12 +268,13 @@ class TestMyAgentLangGraph:
         # Test that ChatLiteLLM is created with correct parameters
         agent.llm()
         mock_llm.assert_called_once_with(
-            model="datarobot/azure/gpt-5-mini-2025-08-07",
+            model="datarobot/vertex_ai/gemini-2.5-pro",
             api_base="test_base/",
             api_key="test_key",
             timeout=90,
             streaming=True,
             max_retries=3,
+            max_tokens=16384,
         )
 
     @patch("agent.myagent.ChatLiteLLM")
@@ -279,16 +284,17 @@ class TestMyAgentLangGraph:
             agent = MyAgent(
                 api_key="test_key",
                 verbose=True,
-                model="datarobot/azure/gpt-5-mini-2025-08-07",
+                model="datarobot/vertex_ai/gemini-2.5-pro",
             )
             agent.llm()
             mock_llm.assert_called_once_with(
-                model="datarobot/azure/gpt-5-mini-2025-08-07",
+                model="datarobot/vertex_ai/gemini-2.5-pro",
                 api_base="https://app.datarobot.com/",
                 api_key="test_key",
                 timeout=90,
                 streaming=True,
                 max_retries=3,
+                max_tokens=16384,
             )
 
     @patch("agent.myagent.ChatLiteLLM")
@@ -298,7 +304,7 @@ class TestMyAgentLangGraph:
             agent = MyAgent(
                 api_key="test_key",
                 verbose=True,
-                model="datarobot/azure/gpt-5-mini-2025-08-07",
+                model="datarobot/vertex_ai/gemini-2.5-pro",
                 forwarded_headers={
                     "x-datarobot-api-key": "abc",
                     "x-datarobot-identity-token": "xyz",
@@ -309,50 +315,39 @@ class TestMyAgentLangGraph:
 
             if use_datarobot_llm_gateway:
                 mock_llm.assert_called_once_with(
-                    model="datarobot/azure/gpt-5-mini-2025-08-07",
+                    model="datarobot/vertex_ai/gemini-2.5-pro",
                     api_base="https://app.datarobot.com/api/v2/deployments/test-id/chat/completions",
                     api_key="test_key",
                     timeout=90,
                     streaming=True,
                     max_retries=3,
+                    max_tokens=16384,
                 )
             else:
                 mock_llm.assert_called_once_with(
-                    model="datarobot/azure/gpt-5-mini-2025-08-07",
+                    model="datarobot/vertex_ai/gemini-2.5-pro",
                     api_base="https://app.datarobot.com/api/v2/deployments/test-id/chat/completions",
                     api_key="test_key",
                     timeout=90,
                     streaming=True,
                     max_retries=3,
+                    max_tokens=16384,
                     model_kwargs={
                         "extra_headers": {"X-DataRobot-Identity-Token": "xyz"}
                     },
                 )
 
     @patch("agent.myagent.create_agent")
-    def test_agent_planner_property(self, mock_create_agent, agent):
-        """Test that agent_planner creates a react agent."""
+    def test_agent_node_property(self, mock_create_agent, agent):
+        """Test that agent_node creates a react agent."""
         mock_llm = Mock()
         with patch.object(MyAgent, "llm", return_value=mock_llm):
-            _ = agent.agent_planner
+            _ = agent.agent_node
             mock_create_agent.assert_called_once_with(
                 mock_llm,
                 tools=ANY,
                 system_prompt=ANY,
-                name="Planner Agent",
-            )
-
-    @patch("agent.myagent.create_agent")
-    def test_agent_writer_property(self, mock_create_agent, agent):
-        """Test that agent_writer creates a react agent."""
-        mock_llm = Mock()
-        with patch.object(MyAgent, "llm", return_value=mock_llm):
-            _ = agent.agent_writer
-            mock_create_agent.assert_called_once_with(
-                mock_llm,
-                tools=ANY,
-                system_prompt=ANY,
-                name="Writer Agent",
+                name="PRD Generator",
             )
 
     def test_workflow_property(self, agent):
@@ -363,11 +358,75 @@ class TestMyAgentLangGraph:
                 workflow = agent.workflow
                 # Verify it's a StateGraph (basic check)
                 assert workflow is not None
-                assert "planner_node" in workflow.nodes
-                assert "writer_node" in workflow.nodes
+                assert "agent_node" in workflow.nodes
+                assert "cleanup_node" in workflow.nodes
 
     def test_prompt_template_property(self, agent):
         """Test that prompt_template returns a ChatPromptTemplate."""
         template = agent.prompt_template
         assert template is not None
         assert isinstance(template, ChatPromptTemplate)
+
+    def test_extract_prd_markdown_from_json(self):
+        """Test extracting prd_markdown from a raw JSON response."""
+        json_text = '{"product_name": "MTQ AI Agent", "prd_markdown": "# My PRD\\n\\nContent here"}'
+        result = MyAgent._extract_prd_markdown(json_text)
+        assert result == "# My PRD\n\nContent here"
+
+    def test_extract_prd_markdown_from_code_fence(self):
+        """Test extracting prd_markdown from a JSON code fence."""
+        text = 'Here is the result:\n```json\n{"prd_markdown": "# PRD Title"}\n```'
+        result = MyAgent._extract_prd_markdown(text)
+        assert result == "# PRD Title"
+
+    def test_extract_prd_markdown_passthrough_plain_text(self):
+        """Test that plain markdown text passes through unchanged."""
+        text = "# My PRD\n\nThis is a regular markdown PRD."
+        result = MyAgent._extract_prd_markdown(text)
+        assert result == text
+
+    def test_extract_prd_markdown_no_key(self):
+        """Test that JSON without prd_markdown key passes through."""
+        text = '{"product_name": "MTQ AI Agent", "author": "AI"}'
+        result = MyAgent._extract_prd_markdown(text)
+        assert result == text
+
+    def test_cleanup_output_extracts_from_content_blocks(self):
+        """Structured content blocks should be normalized and cleaned to markdown."""
+        json_payload = '{"product_name":"X","prd_markdown":"# Title\\n\\nBody"}'
+        state: MessagesState = {
+            "messages": [
+                AIMessage(
+                    content=[
+                        {
+                            "type": "text",
+                            "text": json_payload,
+                        }
+                    ]
+                )
+            ]
+        }
+
+        new_state = MyAgent._cleanup_output(state)
+        assert isinstance(new_state["messages"][-1], AIMessage)
+        assert new_state["messages"][-1].content == "# Title\n\nBody"
+
+    def test_cleanup_output_extracts_from_non_text_block_payload(self):
+        """Non-text content blocks should fall back to JSON payload extraction."""
+        state: MessagesState = {
+            "messages": [
+                AIMessage(
+                    content=[
+                        {
+                            "type": "tool_result",
+                            "product_name": "MTQ AI Agent",
+                            "prd_markdown": "# PRD\n\nFormatted output",
+                        }
+                    ]
+                )
+            ]
+        }
+
+        new_state = MyAgent._cleanup_output(state)
+        assert isinstance(new_state["messages"][-1], AIMessage)
+        assert new_state["messages"][-1].content == "# PRD\n\nFormatted output"

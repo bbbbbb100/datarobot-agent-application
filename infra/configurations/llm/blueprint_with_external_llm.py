@@ -56,7 +56,7 @@ __all__ = [
 llm_application_name: str = "llm"
 llm_resource_name: str = "[llm]"
 default_model: str = os.environ.get(
-    "LLM_DEFAULT_MODEL", "datarobot/azure/gpt-5-mini-2025-08-07"
+    "LLM_DEFAULT_MODEL", "datarobot/vertex_ai/gemini-2.5-pro"
 )
 default_llm_id: str = os.environ.get(
     "LLM_DEFAULT_LLM_ID",

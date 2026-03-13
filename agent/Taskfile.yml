@@ -18,21 +18,18 @@ tasks:
     desc: 🛠️ Install agent uv dependencies
     cmds:
       - echo "Updating local dependencies for agent"
-      - "{{.UV_CMD}} sync --extra dev"
+      - '{{.UV_CMD}} sync --extra dev'
       - if [ -f pyproject.toml ] && [ -d docker_context ]; then cp pyproject.toml docker_context/pyproject.toml; fi
       - if [ -f uv.lock ] && [ -d docker_context ]; then cp uv.lock docker_context/uv.lock; fi
-    aliases:
-      - req
+    aliases: [req]
   update:
     # Hidden to avoid showing in task list, run `task --list-all` to see it
     # desc: 🛠️ Update local dependencies (refresh uv locks)
-    cmds:
-      - echo "Updating local dependencies for agent"
-      - "{{.UV_CMD}} sync --extra dev -U"
+    cmds: [echo "Updating local dependencies for agent", '{{.UV_CMD}} sync --extra dev -U']
     silent: true
   auth-check:
     silent: true
-    desc: "🔐 Check authentication prerequisites"
+    desc: 🔐 Check authentication prerequisites
     cmds:
       - |
         if command -v dr &> /dev/null && dr auth help 2>&1 | grep -q "check"; then
@@ -45,7 +42,7 @@ tasks:
     desc: 🛠️ Add provided packages as a new dependency to an agent
     cmds:
       - echo "Adding new dependency for agent into 'extras' dependency group"
-      - "{{.UV_CMD}} add --no-upgrade --group extras {{.CLI_ARGS}}"
+      - '{{.UV_CMD}} add --no-upgrade --group extras {{.CLI_ARGS}}'
     silent: true
   lint:
     # Hidden to avoid showing in task list, run `task --list-all` to see it
@@ -53,9 +50,9 @@ tasks:
     cmds:
       - task: req
       - echo "Linting the codebase"
-      - "{{.UV_CMD}} run ruff check . --fix"
-      - "{{.UV_CMD}} run ruff format ."
-      - "{{.UV_CMD}} run mypy --pretty ."
+      - '{{.UV_CMD}} run ruff check . --fix'
+      - '{{.UV_CMD}} run ruff format .'
+      - '{{.UV_CMD}} run mypy --pretty .'
       - "{{.UV_CMD}} run yamlfix . -e '.venv/**/*.yaml' -e '.venv/**/*.yml' -e 'build/**/*.yaml' -e 'build/**/*.yml'"
     silent: true
   lint-check:
@@ -64,31 +61,28 @@ tasks:
     cmds:
       - task: req
       - echo "Checking linting"
-      - "{{.UV_CMD}} run ruff format --check --diff ."
-      - "{{.UV_CMD}} run ruff check --diff ."
+      - '{{.UV_CMD}} run ruff format --check --diff .'
+      - '{{.UV_CMD}} run ruff check --diff .'
       - echo "Checking type hints"
-      - "{{.UV_CMD}} run mypy --pretty ."
+      - '{{.UV_CMD}} run mypy --pretty .'
     silent: true
   test:
     # Hidden to avoid showing in task list, run `task --list-all` to see it
     # desc: 🧪 Run tests
-    cmds:
-      - echo "Running pytest on tests"
-      - "{{.UV_CMD}} run pytest -vv ./tests/"
+    cmds: [echo "Running pytest on tests", '{{.UV_CMD}} run pytest -vv ./tests/']
     silent: true
   test-coverage:
     # Hidden to avoid showing in task list, run `task --list-all` to see it
     # desc: 🧪 Run tests with coverage
     cmds:
       - echo "Running pytest on tests"
-      - "{{.UV_CMD}} run pytest -vv --cov --cov-report=html --cov-report=term --cov-report xml:.coverage.xml ./tests/"
+      - '{{.UV_CMD}} run pytest -vv --cov --cov-report=html --cov-report=term --cov-report xml:.coverage.xml ./tests/'
     silent: true
   cli:
     desc: 🖥️ Run the CLI with provided arguments
     vars:
-      START_DEV: "{{.START_DEV}}"
-    deps:
-      - auth-check
+      START_DEV: '{{.START_DEV}}'
+    deps: [auth-check]
     cmds:
       - echo "Running CLI {{.CLI_ARGS}}"
       - |
@@ -147,15 +141,12 @@ tasks:
           pkill -f '{{.UV_CMD}} run python dev.py' 2>/dev/null || true
           echo "✅ Dev server stopped"
         fi
-
         exit $CLI_EXIT_CODE
     silent: true
   dev:
     desc: 🔨 Run the development server
-    deps:
-      - auth-check
-    cmds:
-      - "{{.UV_CMD}} run python dev.py --autoreload"
+    deps: [auth-check]
+    cmds: ['{{.UV_CMD}} run python dev.py --autoreload']
   dev-stop:
     desc: 🛑 Stop the development server
     cmds:
@@ -164,7 +155,7 @@ tasks:
   create-docker-context:
     desc: 🐳 Create the template for a local docker_context image
     vars:
-      BRANCH: "{{.BRANCH}}"
+      BRANCH: '{{.BRANCH}}'
     cmds:
       - echo "Creating docker_context folder inside agent."
       - rm -rf ./docker_context

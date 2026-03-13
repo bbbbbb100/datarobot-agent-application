@@ -236,12 +236,28 @@ class DataRobotAGUIAgent(AGUIAgent):
     def _prepare_chat_completions_input(self, input: RunAgentInput) -> Dict[str, Any]:
         messages = []
         for input_message in input.messages:
-            messages.append(
-                {
-                    "role": input_message.role,
-                    "content": input_message.content,
-                }
-            )
+            msg: Dict[str, Any] = {
+                "role": input_message.role,
+                "content": input_message.content,
+            }
+            if input_message.role == "tool":
+                msg["tool_call_id"] = getattr(input_message, "tool_call_id", None) or input_message.id
+                msg["name"] = getattr(input_message, "name", None)
+            elif input_message.role == "assistant":
+                tool_calls = getattr(input_message, "tool_calls", None)
+                if tool_calls:
+                    msg["tool_calls"] = [
+                        {
+                            "id": tc.id,
+                            "type": tc.type,
+                            "function": {
+                                "name": tc.function.name,
+                                "arguments": tc.function.arguments,
+                            },
+                        }
+                        for tc in tool_calls
+                    ]
+            messages.append(msg)
         return {
             "messages": messages,
             "model": "unknown",

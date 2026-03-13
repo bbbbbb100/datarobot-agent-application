@@ -11,7 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-from datetime import datetime
+import json
+import re
 from typing import Any, Optional, Union
 
 from datarobot_genai.core.agents import (
@@ -19,18 +20,20 @@ from datarobot_genai.core.agents import (
 )
 from datarobot_genai.langgraph.agent import LangGraphAgent
 from langchain.agents import create_agent
+from langchain_core.messages import AIMessage
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_litellm.chat_models import ChatLiteLLM
 from langgraph.graph import END, START, MessagesState, StateGraph
 
+from agent.system_prompt import system_prompt
 from agent.config import Config
 
 
 class MyAgent(LangGraphAgent):
-    """MyAgent is a custom agent that uses Langgraph to plan and write content.
+    """MyAgent is a custom agent that uses Langgraph to generate PRDs.
     It utilizes DataRobot's LLM Gateway or a specific deployment for language model interactions.
-    This example illustrates 2 agents that handle content creation tasks, including planning
-    and writing blog posts.
+    The agent has a planner that gathers and summarizes documents from Google Drive, then a
+    writer that presents the generated PRD to the user.
     """
 
     def __init__(
@@ -79,11 +82,11 @@ class MyAgent(LangGraphAgent):
         langgraph_workflow = StateGraph[
             MessagesState, None, MessagesState, MessagesState
         ](MessagesState)
-        langgraph_workflow.add_node("planner_node", self.agent_planner)
-        langgraph_workflow.add_node("writer_node", self.agent_writer)
-        langgraph_workflow.add_edge(START, "planner_node")
-        langgraph_workflow.add_edge("planner_node", "writer_node")
-        langgraph_workflow.add_edge("writer_node", END)
+        langgraph_workflow.add_node("agent_node", self.agent_node)
+        langgraph_workflow.add_node("cleanup_node", self._cleanup_output)
+        langgraph_workflow.add_edge(START, "agent_node")
+        langgraph_workflow.add_edge("agent_node", "cleanup_node")
+        langgraph_workflow.add_edge("cleanup_node", END)
         return langgraph_workflow  # type: ignore[return-value]
 
     @property
@@ -92,14 +95,14 @@ class MyAgent(LangGraphAgent):
             [
                 (
                     "system",
-                    "You are a helpful assistant that plans and writes content based on the "
-                    "user's topic. Chat history is provided via {chat_history} (it may be empty). "
-                    "Use it when helpful to stay consistent across turns.",
+                    "You are an Expert Product Manager who generates Product Requirements "
+                    "Documents (PRDs) from project files stored in Google Drive. "
+                    "Chat history is provided via {chat_history} "
+                    "(it may be empty). Use it when helpful to stay consistent across turns.",
                 ),
                 (
                     "user",
-                    f"The topic is {{topic}}. Make sure you find any interesting and "
-                    f"relevant information given the current year is {datetime.now().year}.",
+                    "{user_prompt_content}",
                 ),
             ]
         )
@@ -136,6 +139,7 @@ class MyAgent(LangGraphAgent):
             "timeout": self.timeout,
             "streaming": True,
             "max_retries": 3,
+            "max_tokens": 16384,
         }
 
         if not self.config.use_datarobot_llm_gateway and self._identity_header:
@@ -144,48 +148,114 @@ class MyAgent(LangGraphAgent):
         return ChatLiteLLM(**config)
 
     @property
-    def agent_planner(self) -> Any:
+    def agent_node(self) -> Any:
         return create_agent(
             self.llm(),
             tools=self.mcp_tools,
-            system_prompt=make_system_prompt(
-                "You are a content planner. You create brief, structured outlines for blog articles. "
-                "You identify the most important points and cite relevant sources. Keep it simple and to the point - "
-                "this is just an outline for the writer.\n"
-                "\n"
-                "You have access to tools that can help you research and gather information. Use these tools when "
-                "required to collect accurate and up-to-date information about the topic for your planning and research.\n"
-                "\n"
-                "Create a simple outline with:\n"
-                "1. 10-15 key points or facts (bullet points only, no paragraphs)\n"
-                "2. 2-3 relevant sources or references\n"
-                "3. A brief suggested structure (intro, 2-3 sections, conclusion)\n"
-                "\n"
-                "Do NOT write paragraphs or detailed explanations. Just provide a focused list.",
-            ),
-            name="Planner Agent",
+            system_prompt=make_system_prompt(system_prompt),
+            name="PRD Generator",
         )
 
-    @property
-    def agent_writer(self) -> Any:
-        return create_agent(
-            self.llm(),
-            tools=self.mcp_tools,
-            system_prompt=make_system_prompt(
-                "You are a content writer working with a planner colleague.\n"
-                "You write opinion pieces based on the planner's outline and context. You provide objective and "
-                "impartial insights backed by the planner's information. You acknowledge when your statements are "
-                "opinions versus objective facts.\n"
-                "\n"
-                "You have access to tools that can help you verify facts and gather additional supporting information. "
-                "Use these tools when required to ensure accuracy and find relevant details while writing.\n"
-                "\n"
-                "1. Use the content plan to craft a compelling blog post.\n"
-                "2. Structure with an engaging introduction, insightful body, and summarizing conclusion.\n"
-                "3. Sections/Subtitles are properly named in an engaging manner.\n"
-                "4. CRITICAL: Keep the total output under 500 words. Each section should have 1-2 brief paragraphs.\n"
-                "\n"
-                "Write in markdown format, ready for publication.",
-            ),
-            name="Writer Agent",
-        )
+    @staticmethod
+    def _cleanup_output(state: MessagesState) -> MessagesState:
+        """Extract prd_markdown from JSON if present, then clean up formatting."""
+        last = state["messages"][-1]
+        if not isinstance(last, AIMessage):
+            return state
+
+        text = MyAgent._content_to_text(last.content)
+        if not text:
+            return state
+
+        # If the LLM returned raw JSON instead of extracting prd_markdown, do it here
+        text = MyAgent._extract_prd_markdown(text)
+        # Replace literal backslash-escaped sequences that the LLM may emit
+        text = text.replace("\\r\\n", "\n")
+        text = text.replace("\\n", "\n")
+        text = text.replace("\\t", " ")
+        text = text.replace("\\r", "")
+        # Replace actual carriage returns and tabs
+        text = text.replace("\r\n", "\n")
+        text = text.replace("\r", "\n")
+        text = text.replace("\t", "    ")
+        # Collapse excessive blank lines (3+) but preserve single blank lines
+        # needed for markdown structure (paragraphs, tables, section breaks)
+        text = re.sub(r"\n([ \t]*\n){2,}", "\n\n", text)
+        # Remove trailing whitespace on each line
+        text = re.sub(r"[ ]+$", "", text, flags=re.MULTILINE)
+        text = text.strip()
+        # Hard cap at ~10 pages (~3000 chars/page) to accommodate full PRD templates
+        max_chars = 30000
+        if len(text) > max_chars:
+            text = text[:max_chars].rsplit("\n", 1)[0]
+        state["messages"][-1] = AIMessage(content=text)
+        return state
+
+    @staticmethod
+    def _content_to_text(content: Any) -> str:
+        """Normalize LangChain message content variants into plain text."""
+        if isinstance(content, str):
+            return content
+
+        if isinstance(content, dict):
+            return json.dumps(content, ensure_ascii=False)
+
+        if isinstance(content, list):
+            parts: list[str] = []
+            for item in content:
+                if isinstance(item, str):
+                    parts.append(item)
+                    continue
+
+                if not isinstance(item, dict):
+                    parts.append(str(item))
+                    continue
+
+                # LangChain content blocks commonly use {"type": "text", "text": "..."}
+                text_item = item.get("text")
+                if isinstance(text_item, str):
+                    parts.append(text_item)
+                    continue
+
+                # Fallback for non-text blocks or tool-style payloads
+                parts.append(json.dumps(item, ensure_ascii=False))
+
+            return "\n".join(part for part in parts if part)
+
+        return str(content)
+
+    @staticmethod
+    def _extract_prd_markdown(text: str) -> str:
+        """If text is JSON (or contains a JSON block) with a 'prd_markdown' key, return that value."""
+        # Try parsing the entire text as JSON
+        try:
+            data = json.loads(text)
+            if isinstance(data, dict) and "prd_markdown" in data:
+                return str(data["prd_markdown"])
+        except (json.JSONDecodeError, ValueError):
+            pass
+
+        # Try extracting a JSON block from a code fence
+        json_match = re.search(r"```(?:json)?\s*(\{.+?\})\s*```", text, re.DOTALL)
+        if json_match:
+            try:
+                data = json.loads(json_match.group(1))
+                if isinstance(data, dict) and "prd_markdown" in data:
+                    return str(data["prd_markdown"])
+            except (json.JSONDecodeError, ValueError):
+                pass
+
+        # Try finding any top-level JSON object in the text
+        brace_match = re.search(r"\{[^{}]*\"prd_markdown\"[^{}]*\}", text, re.DOTALL)
+        if not brace_match:
+            # Try matching nested JSON objects
+            brace_match = re.search(r"\{.*\"prd_markdown\".*\}", text, re.DOTALL)
+        if brace_match:
+            try:
+                data = json.loads(brace_match.group(0))
+                if isinstance(data, dict) and "prd_markdown" in data:
+                    return str(data["prd_markdown"])
+            except (json.JSONDecodeError, ValueError):
+                pass
+
+        return text

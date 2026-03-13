@@ -32,11 +32,10 @@ class Config(DataRobotAppFrameworkBaseSettings):  # type: ignore[misc]
     """
 
     llm_deployment_id: str | None = None
-    llm_default_model: str = "datarobot/azure/gpt-5-mini-2025-08-07"
+    llm_default_model: str = "datarobot/vertex_ai/gemini-2.5-pro"
     use_datarobot_llm_gateway: bool = False
     mcp_deployment_id: str | None = None
     external_mcp_url: str | None = None
-    memory_space_id: str | None = None
 
     local_dev_port: int = Field(
         default=8842, validation_alias="AGENT_PORT", ge=1, le=65535
